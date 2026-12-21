@@ -1,0 +1,117 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Laden">
+<link rel="apple-touch-icon" href="icon.png"><title>Ladebuch</title>
+<style>
+:root{--bg:#eef3f4;--card:#fff;--ink:#10272e;--mut:#557077;--line:#cfdcdf;--acc:#00707a;--bad:#b3362b;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1a1f;--card:#14272e;--ink:#e4f0f2;--mut:#90a9b0;--line:#284249;--acc:#35b9c2;--bad:#ff8478}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(76px + env(safe-area-inset-bottom))}
+main{max-width:640px;margin:auto;padding:16px}h2{font-size:1.05rem;margin:24px 0 8px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mut);border:0;padding:16px 0}nav .on{color:var(--acc);font-weight:700}
+input,select,textarea,button{font:inherit;box-sizing:border-box;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px}
+label{display:block;font-size:.85rem;color:var(--mut);margin-top:10px}label>*{display:block;width:100%;margin-top:2px}
+button{cursor:pointer}.p{background:var(--acc);border-color:var(--acc);color:var(--bg);width:100%;margin-top:14px;font-weight:700}
+.row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}.row b{white-space:nowrap}small{color:var(--mut)}
+.big{font-size:2.8rem;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.bar{height:18px;border:2px solid var(--ink);border-radius:5px;margin:10px 0;position:relative}.bar i{display:block;height:100%;background:var(--acc)}.bar u{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--bad)}
+svg{width:100%;background:var(--card);border-radius:8px}text{fill:var(--mut);font-size:10px}
+</style></head><body><main id="m"></main><nav id="n"></nav>
+<script>
+const $=i=>document.getElementById(i),KEY='ladebuch';
+let D={entries:[],km:[],cfg:{upd:0,rate:0,ins:0,kmTotal:0,start:'',end:'',prices:''},backup:0},S={repo:'',token:''},tab='Übersicht',edit=null,show=30,msg='';
+try{D=Object.assign(D,JSON.parse(localStorage[KEY]||'{}'));S=Object.assign(S,JSON.parse(localStorage[KEY+'s']||'{}'))}catch(e){msg='Gespeicherte Daten nicht lesbar.'}
+const save=()=>{try{localStorage[KEY]=JSON.stringify(D)}catch(e){alert('Speichern fehlgeschlagen')}};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const nf=(v,d=2)=>isFinite(v)?v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d}):'–';
+const num=v=>parseFloat(String(v).replace(',','.'))||0,today=()=>new Date().toLocaleDateString('sv'),de=d=>d.split('-').reverse().join('.');
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0),live=a=>a.filter(x=>!x.del).sort((a,b)=>a.date.localeCompare(b.date));
+const saved=e=>e.price&&e.kwh&&e.kwh*e.price-e.paid>.1?e.kwh*e.price-e.paid:0;
+const prices=()=>D.cfg.prices.split('\n').map(l=>l.split(';')).filter(p=>p[0]);
+const row=(a,b)=>`<div class="row"><span>${a}</span><b>${b}</b></div>`;
+function chart(vals,labels,line){
+ if(!vals.length)return'<small>Noch zu wenig Daten.</small>';
+ const max=Math.max(...vals,...(line||[]))||1,w=320/vals.length,y=v=>115-v/max*95;
+ return`<svg viewBox="0 0 320 130">${vals.map((v,i)=>`<rect x="${i*w+2}" y="${y(v)}" width="${w-4}" height="${115-y(v)}" fill="var(--acc)"/><text x="${i*w+w/2}" y="127" text-anchor="middle">${labels[i]}</text>${w>24?`<text x="${i*w+w/2}" y="${y(v)-3}" text-anchor="middle">${nf(v,0)}</text>`:''}`).join('')}${line?`<polyline fill="none" stroke="var(--bad)" stroke-width="2" points="${line.map((v,i)=>i*w+w/2+','+y(v))}"/>`:''}</svg>`}
+function insurance(c){
+ const L=String(c.ins||'').split('\n').map(l=>l.split(';')).filter(p=>p[1]).map(([d,v])=>({d:new Date(d.includes('.')?d.trim().split('.').reverse().map(x=>x.padStart(2,'0')).join('-'):d.trim()),v:num(v.replace(/\.(?=\d{3})/g,''))})).filter(x=>!isNaN(x.d)).sort((a,b)=>a.d-b.d);
+ const end=Math.min(new Date(),new Date(c.end||Date.now()));
+ return sum(L.map((x,i)=>x.v*Math.max(0,Math.min(end,L[i+1]?.d??end)-x.d)/315576e5),v=>v)}
+function overview(){
+ const c=D.cfg,E=live(D.entries),K=live(D.km),km=K.at(-1)?.km||0;
+ if(!E.length&&!K.length)return'<h2>Noch keine Daten</h2>Importiere unter „Daten“ deine Datei ladehistorie.json.';
+ const span=new Date(c.end)-new Date(c.start),soll=d=>c.kmTotal*Math.min(1,Math.max(0,(new Date(d)-new Date(c.start))/span));
+ const days=Math.max(0,Math.ceil((new Date(c.end)-new Date(today()))/864e5)),rest=c.kmTotal-km;
+ const ch=E.filter(e=>e.kwh),kwh=sum(ch,e=>e.kwh),cost=sum(E,e=>e.paid),paid=ch.filter(e=>e.paid),diff=soll(today())-km;
+ const a=new Date(c.start),n=new Date(),months=c.start?Math.max(0,(n.getFullYear()-a.getFullYear())*12+n.getMonth()-a.getMonth()+(n.getDate()>=a.getDate()?1:0)):0;
+ const lease=months*c.rate,ins=insurance(c),total=cost+lease+ins;
+ const t=t=>{const x=ch.filter(e=>e.type==t),k=sum(x,e=>e.kwh);return`${nf(k,0)} kWh, ${nf(sum(x,e=>e.paid)/k)} €/kWh`};
+ const mon={};E.forEach(e=>{const k=e.date.slice(0,7);mon[k]=(mon[k]||0)+e.paid});const M=Object.keys(mon).slice(-12);
+ const seg=K.slice(1).map((k,i)=>{const p=K[i],d=k.km-p.km;return{v:d>0?sum(ch.filter(e=>e.date>p.date&&e.date<=k.date),e=>e.kwh)/d*100:0,l:k.date.slice(5,7)+'/'+k.date.slice(2,4)}}).filter(s=>s.v);
+ const KL=K.slice(-10);
+ return`<small>Rest-Kilometer im Leasing</small><div class="big">${nf(rest,0)} km</div>
+<div class="bar"><i style="width:${Math.min(100,km/c.kmTotal*100||0)}%"></i><u style="left:${soll(today())/c.kmTotal*100||0}%"></u></div>
+<small>Stand ${nf(km,0)} km. Der Strich zeigt das Soll von heute: du liegst ${nf(Math.abs(diff),0)} km ${diff>=0?'darunter':'darüber'}.</small>
+${row('Pro Tag noch möglich',nf(rest/days,1)+' km')}${row('Restlaufzeit',days+' Tage')}
+<h2>Laden</h2>${row('Kosten inkl. Grundgebühren',nf(cost)+' €')}${row('Geladen',nf(kwh,0)+' kWh')}${row('Schnitt je kWh',nf(cost/kwh,3)+' €')}${row('Schnitt ohne Gratisladungen',nf(cost/sum(paid,e=>e.kwh),3)+' €')}${row('AC',t('AC'))}${row('DC',t('DC'))}${row('Durch Rabatte gespart',nf(sum(E,saved))+' €')}${row('Ladekosten je 100 km',nf(cost/km*100)+' €')}${row('Verbrauch inkl. Ladeverluste',nf(kwh/km*100,1)+' kWh/100 km')}
+<h2>Gesamtkosten</h2>${row(`Leasing (${months} Raten)`,nf(lease)+' €')}${row('Versicherung anteilig',nf(ins)+' €')}${row('Gesamt mit Laden',nf(total)+' €')}${row('Je km',nf(total/km)+' €')}
+<h2>Ladekosten je Monat (€)</h2>${chart(M.map(k=>mon[k]),M.map(k=>k.slice(5)))}
+<h2>Kilometer: Ist (Balken) und Soll (Linie)</h2>${chart(KL.map(k=>k.km),KL.map(k=>de(k.date).slice(0,5)),KL.map(k=>soll(k.date)))}
+<h2>Verbrauch zwischen km-Ständen (kWh/100 km)</h2>${chart(seg.map(s=>s.v),seg.map(s=>s.l))}`}
+const field=(l,id,v,t='text',x='')=>`<label>${l}<input id="${id}" type="${t}" value="${esc(v)}" ${x}></label>`;
+function form(){
+ const e=D.entries.find(x=>x.id==edit)||{date:today(),type:'AC'},dec='inputmode="decimal"';
+ const names=[...new Set([...prices().map(p=>p[0]),...D.entries.map(x=>x.provider)])].filter(Boolean).sort();
+ const locs=[...new Set(D.entries.map(x=>x.loc))].filter(Boolean);
+ return`<h2>${edit?'Eintrag ändern':'Ladung erfassen'}</h2>${field('Datum','date',e.date,'date')}
+${field('Anbieter','provider',e.provider,'text','list="pl" onchange="fill()"')}<datalist id="pl">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+<label>AC oder DC<select id="type" onchange="fill()">${['AC','DC'].map(t=>`<option ${e.type==t?'selected':''}>${t}</option>`).join('')}</select></label>
+${field('Geladene kWh (0 = Grundgebühr)','kwh',e.kwh??'','text',dec+' oninput="calc()"')}${field('Listenpreis €/kWh','price',e.price??'','text',dec+' oninput="calc()"')}
+${field('Rabatt / Gutschein in €','off',e.id?saved(e).toFixed(2):'','text',dec+' oninput="calc()"')}${field('Bezahlt €','paid',e.paid??'','text',dec)}
+${field('Ladeort','loc',e.loc,'text','list="ll"')}<datalist id="ll">${locs.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>${field('Anmerkung','note',e.note)}
+<button class="p" onclick="add()">Eintrag speichern</button>${edit?`<button class="p" onclick="drop()">Eintrag löschen</button>`:''}
+<h2>Kilometerstand (nur fürs Leasing)</h2>${field('km heute','km','','text','inputmode="numeric"')}<button class="p" onclick="addKm()">km-Stand speichern</button>`}
+function fill(){const p=prices().find(p=>p[0].toLowerCase()==$('provider').value.trim().toLowerCase());if(p){$('provider').value=p[0];$('price').value=p[$('type').value=='AC'?1:2]||'';calc()}}
+function calc(){const v=num($('kwh').value)*num($('price').value);if(v)$('paid').value=Math.max(0,v-num($('off').value)).toFixed(2)}
+function add(){
+ const g=i=>$(i).value.trim();if(!g('date')||(!num(g('kwh'))&&!num(g('paid'))))return alert('Datum und kWh oder Betrag angeben');
+ const e={id:edit||crypto.randomUUID(),date:g('date'),provider:g('provider'),type:g('type'),kwh:num(g('kwh')),price:num(g('price')),paid:num(g('paid')),loc:g('loc'),note:g('note'),upd:Date.now()};
+ D.entries=D.entries.filter(x=>x.id!=e.id).concat(e);done('Verlauf')}
+function drop(){if(!window.confirm('Eintrag löschen?'))return;Object.assign(D.entries.find(x=>x.id==edit),{del:1,upd:Date.now()});done('Verlauf')}
+function addKm(){const k=num($('km').value.replace(/\./g,''));if(!k)return;D.km=D.km.filter(x=>x.id!=today()).concat({id:today(),date:today(),km:k,upd:Date.now()});done('Übersicht')}
+function done(t){save();edit=null;go(t);sync()}
+function history(){const E=live(D.entries).reverse();return`<h2>${E.length} Einträge</h2>${E.slice(0,show).map(e=>`<div class="row" onclick="edit='${esc(e.id)}';go('Erfassen')"><span>${de(e.date)} ${esc(e.provider)} ${e.kwh?e.type:''}<br><small>${e.kwh?nf(e.kwh)+' kWh':'Grundgebühr'} ${esc(e.loc)}</small></span><b>${nf(e.paid)} €</b></div>`).join('')}${E.length>show?'<button class="p" onclick="show+=50;go(tab)">Mehr anzeigen</button>':''}`}
+function data(){const c=D.cfg;return`<h2>Sync mit GitHub</h2>${field('Privates Daten-Repository (name/repo)','repo',S.repo,'text','autocapitalize="off"')}${field('Zugriffstoken','token',S.token,'password')}<button class="p" onclick="connect()">Verbinden und synchronisieren</button>
+<h2>Export und Import</h2><small>Letztes Backup: ${D.backup?new Date(D.backup).toLocaleDateString('de-DE'):'noch keines'}</small>
+<button class="p" onclick="out(1)">CSV für Numbers exportieren</button><button class="p" onclick="out()">Backup exportieren (JSON)</button><label>Backup oder Historie importieren<input type="file" accept=".json" onchange="imp(this.files[0])"></label>
+<h2>Vertrag</h2>${field('Leasingrate €/Monat','rate',c.rate)}<label>Versicherung: je Zeile „gültig ab;Jahresbetrag“<textarea id="ins" rows="4" placeholder="14.11.2025;2000">${esc(c.ins||'')}</textarea></label>${field('km gesamt inkl. Kulanz','kmTotal',c.kmTotal)}${field('Leasingstart','start',c.start,'date')}${field('Leasingende','end',c.end,'date')}
+<label>Anbieter mit Standardpreisen (Name;AC;DC)<textarea id="prices" rows="10">${esc(c.prices)}</textarea></label><button class="p" onclick="setCfg()">Vertrag und Preise speichern</button>`}
+function setCfg(){for(const k of['rate','kmTotal'])D.cfg[k]=num($(k).value);for(const k of['start','end','prices','ins'])D.cfg[k]=$(k).value;D.cfg.upd=Date.now();done('Übersicht')}
+async function out(csv){
+ const q=v=>'"'+String(v??'').replace(/^[=+@]/,"'$&").replace(/"/g,'""')+'"',c=v=>String(v).replace('.',',');
+ const text=csv?'\ufeffDatum;Anbieter;AC/DC;kWh;Listenpreis;Bezahlt;Ladeort;Anmerkung\n'+live(D.entries).map(e=>[de(e.date),q(e.provider),e.type,c(e.kwh),c(e.price),c(e.paid),q(e.loc),q(e.note)].join(';')).join('\n'):JSON.stringify({entries:D.entries,km:D.km,cfg:D.cfg});
+ const f=new File([text],`ladebuch-${today()}.${csv?'csv':'json'}`,{type:csv?'text/csv':'application/json'});
+ try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
+ if(!csv){D.backup=Date.now();save();go(tab)}}catch(e){}}
+function merge(o){
+ for(const k of['entries','km']){const m=new Map(D[k].map(x=>[x.id,x]));for(const x of o[k]||[])if(!m.has(x.id)||x.upd>m.get(x.id).upd)m.set(x.id,x);D[k]=[...m.values()]}
+ if(o.cfg&&o.cfg.upd>D.cfg.upd)D.cfg=o.cfg;save()}
+async function imp(f){try{const o=JSON.parse(await f.text());if(!o.entries)throw 0;merge(o);go('Übersicht');sync()}catch(e){alert('Das ist keine gültige Backup-Datei.')}}
+let busy=false,again=false;
+async function sync(){
+ if(!S.repo||!S.token)return;if(busy){again=true;return}busy=true;
+ try{const url=`https://api.github.com/repos/${S.repo}/contents/daten.json`,h={Authorization:'Bearer '+S.token,Accept:'application/vnd.github+json'};
+  const r=await fetch(url,{headers:h,cache:'no-store'});let sha,remote='';
+  if(r.ok){const j=await r.json();sha=j.sha;remote=new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));merge(JSON.parse(remote))}else if(r.status!=404)throw r.status;
+  const text=JSON.stringify({entries:D.entries,km:D.km,cfg:D.cfg},null,1);
+  if(text!=remote){let b='';new TextEncoder().encode(text).forEach(c=>b+=String.fromCharCode(c));const p=await fetch(url,{method:'PUT',headers:h,body:JSON.stringify({message:'Sync '+today(),content:btoa(b),sha})});if(!p.ok)throw p.status}
+  msg='Synchronisiert';
+ }catch(e){msg=`Sync fehlgeschlagen (${e.message||e}). Einträge sind lokal gespeichert.`}
+ busy=false;if(tab!='Erfassen')go(tab);if(again){again=false;sync()}}
+function connect(){S={repo:$('repo').value.trim(),token:$('token').value.trim()};try{localStorage[KEY+'s']=JSON.stringify(S)}catch(e){}sync()}
+function go(t){tab=t;const old=Date.now()-D.backup>2592e6&&D.entries.length;
+ $('m').innerHTML=`<small>${esc(msg)}${old?' Dein letztes Backup ist älter als 30 Tage oder fehlt.':''}</small>`+{Übersicht:overview,Erfassen:form,Verlauf:history,Daten:data}[t]();
+ $('n').innerHTML=['Übersicht','Erfassen','Verlauf','Daten'].map(x=>`<button class="${x==t?'on':''}" onclick="${x=='Erfassen'?'edit=null;':''}go('${x}')">${x}</button>`).join('')}
+go(tab);sync();document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
