@@ -51,13 +51,14 @@ function overview(){
  const mon={};E.forEach(e=>{const k=e.date.slice(0,7);mon[k]=(mon[k]||0)+e.paid});const M=Object.keys(mon).slice(-6);
  const all=sum(E,e=>e.paid),a=new Date(c.start),n=new Date(),months=c.start?Math.max(0,(n.getFullYear()-a.getFullYear())*12+n.getMonth()-a.getMonth()+(n.getDate()>=a.getDate()?1:0)):0;
  const lease=months*c.rate,ins=insurance(c),total=all+lease+ins,T=tyreKm();
+ const soll=c.kmTotal*Math.min(1,Math.max(0,(new Date(today())-a)/(new Date(c.end)-a)))||0,diff=soll-km,last=live(D.km).concat(live(D.tyres)).map(x=>x.date).sort().at(-1);
  return`<div class="seg">${['Jahr','Gesamt'].map(x=>`<button class="${per==x?'on':''}" onclick="per='${x}';go(tab)">${x=='Jahr'?y:x}</button>`).join('')}</div>
 <div class="card hero"><small>Ladekosten ${per=='Jahr'?y:'gesamt'}</small><div class="big">${nf(cost)} €</div>${chart(M.map(k=>mon[k]),M.map(k=>k.slice(5)+'/'+k.slice(2,4)))}</div>
 <div class="tiles">${card(nf(kwh,0)+'<small>kWh geladen</small>')}${card(nf(cost/kwh)+' €<small>je kWh</small>')}${card(ch.length+'<small>Ladungen</small>')}</div>
 ${card(row('AC',t('AC'))+row('DC',t('DC'))+row('Rabatte gespart',nf(sum(P,saved))+' €'))}
 <h2>Gesamtkosten seit Start</h2>${card(row('Leasing',nf(lease)+' €')+row('Versicherung',nf(ins)+' €')+row('Laden',nf(all)+' €')+row('Summe',nf(total)+' €')+row('Je km',nf(total/km)+' €'))}
 <h2>Reifen</h2>${card(row('Sommerreifen',nf(T.Sommer,0)+' km')+row('Winterreifen',nf(T.Winter,0)+' km'))}
-<h2>Leasing-Kilometer</h2>${card(row('Stand',nf(km,0)+' km')+row('Noch frei',nf(c.kmTotal-km,0)+' km')+`<div class="bar"><i style="width:${Math.min(100,km/c.kmTotal*100||0)}%"></i></div>`)}`}
+<h2>Leasing-Kilometer</h2>${card(row(`Stand${last?' vom '+de(last):''}`,nf(km,0)+' km')+row('Soll bis heute',nf(soll,0)+' km')+row(diff>=0?'Unter dem Soll':'Über dem Soll',nf(Math.abs(diff),0)+' km')+row('Noch frei',nf(c.kmTotal-km,0)+' km')+`<div class="bar"><i style="width:${Math.min(100,km/c.kmTotal*100||0)}%"></i></div>`)}`}
 function tyreKm(){const L=live(D.tyres).sort((a,b)=>a.km-b.km),T={Sommer:0,Winter:0};L.forEach((x,i)=>T[x.type]+=Math.max(0,(L[i+1]?.km??kmNow())-x.km));return T}
 function tyres(){const x=D.tyres.find(t=>t.id==edit)||{date:today(),km:'',type:mounted||(live(D.tyres).at(-1)?.type=='Winter'?'Sommer':'Winter')},T=tyreKm();
  return`<div class="tiles" style="grid-template-columns:1fr 1fr">${card(nf(T.Sommer,0)+' km<small>Sommerreifen</small>')}${card(nf(T.Winter,0)+' km<small>Winterreifen</small>')}</div>
