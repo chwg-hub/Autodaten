@@ -38,7 +38,14 @@ function chart(vals,labels){
  if(!vals.length)return'';const max=Math.max(...vals)||1,w=320/vals.length;
  return`<svg viewBox="0 0 320 120">${vals.map((v,i)=>{const h=v/max*80,x=i*w+w/2;return`<rect x="${x-Math.min(w*.6,28)/2}" y="${100-h}" width="${Math.min(w*.6,28)}" height="${h}" rx="4" fill="var(--acc)"/><text x="${x}" y="115" text-anchor="middle">${labels[i]}</text><text x="${x}" y="${95-h}" text-anchor="middle">${nf(v,0)}</text>`}).join('')}</svg>`}
 let view=null,per='Gesamt',mounted='';
-const kmNow=()=>Math.max(0,...live(D.km).concat(live(D.tyres)).map(x=>x.km));
+const readings=()=>live(D.km).concat(live(D.tyres),live(D.entries).filter(e=>e.odo).map(e=>({date:e.date,km:e.odo})));
+const kmNow=()=>Math.max(0,...readings().map(x=>x.km));
+function segments(){const E=live(D.entries).sort((a,b)=>a.date.localeCompare(b.date)||(a.odo||0)-(b.odo||0)),cap=D.cfg.akku,out={};let p=null,w=0;
+ for(const e of E){w+=e.kwh;if(!e.odo)continue;if(p&&e.odo>p.odo){const exact=!!(cap&&p.soc!=null&&e.soc!=null);out[e.id]={date:e.date,km:e.odo-p.odo,kwh:w+(exact?cap*(p.soc-e.soc)/100:0),exact}}p=e;w=0}
+ return out}
+function months(){const M={};for(const g of Object.values(segments())){const m=M[g.date.slice(0,7)]??={km:0,kwh:0,exact:true};m.km+=g.km;m.kwh+=g.kwh;m.exact&&=g.exact}
+ const L=Object.entries(M).filter(([k,m])=>m.exact||m.km>=300).sort().slice(-6).reverse();
+ return L.length?card(L.map(([k,m])=>row(k.slice(5)+'/'+k.slice(0,4)+(m.exact?'':' (ungefähr)'),nf(m.kwh/m.km*100,1)+' kWh/100 km')).join('')):'<small>Monatswerte erscheinen, sobald du bei Ladungen km-Stände erfasst.</small>'}
 const card=h=>`<div class="card">${h}</div>`;
 function insurance(c){
  const L=String(c.ins||'').split('\n').map(l=>l.split(';')).filter(p=>p[1]).map(([d,v])=>({d:new Date(d.includes('.')?d.trim().split('.').reverse().map(x=>x.padStart(2,'0')).join('-'):d.trim()),v:num(v.replace(/\.(?=\d{3})/g,''))})).filter(x=>!isNaN(x.d)).sort((a,b)=>a.d-b.d);
@@ -52,14 +59,21 @@ function overview(){
  const mon={};E.forEach(e=>{const k=e.date.slice(0,7);mon[k]=(mon[k]||0)+e.paid});const M=Object.keys(mon).slice(-6);
  const all=sum(E,e=>e.paid),a=new Date(c.start),n=new Date(),months=c.start?Math.max(0,(n.getFullYear()-a.getFullYear())*12+n.getMonth()-a.getMonth()+(n.getDate()>=a.getDate()?1:0)):0;
  const lease=months*c.rate,ins=insurance(c),total=all+lease+ins,T=tyreKm();
- const soll=c.kmTotal*Math.min(1,Math.max(0,(new Date(today())-a)/(new Date(c.end)-a)))||0,diff=soll-km,last=live(D.km).concat(live(D.tyres)).map(x=>x.date).sort().at(-1);
+ const soll=c.kmTotal*Math.min(1,Math.max(0,(new Date(today())-a)/(new Date(c.end)-a)))||0,diff=soll-km,last=readings().map(x=>x.date).sort().at(-1);
  return`<div class="seg">${['Gesamt','Jahr'].map(x=>`<button class="${per==x?'on':''}" onclick="per='${x}';go(tab)">${x=='Jahr'?y:x}</button>`).join('')}</div>
 <div class="card hero"><small>Ladekosten ${per=='Jahr'?y:'gesamt'}</small><div class="big">${nf(cost)} €</div>${chart(M.map(k=>mon[k]),M.map(k=>k.slice(5)+'/'+k.slice(2,4)))}</div>
 <div class="tiles">${card(nf(kwh,0)+'<small>kWh geladen</small>')}${card(nf(cost/kwh)+' €<small>je kWh</small>')}${card(ch.length+'<small>Ladungen</small>')}</div>
 ${card(row('AC',t('AC'))+row('DC',t('DC'))+row('Rabatte gespart',nf(sum(P,saved))+' €'))}
+<h2>Verbrauch</h2>${usage()}${months()}
 <h2>Gesamtkosten seit Start</h2>${card(row('Leasing',nf(lease)+' €')+row('Versicherung',nf(ins)+' €')+row('Laden',nf(all)+' €')+row('Summe',nf(total)+' €')+row('Je km',nf(total/km)+' €'))}
 <h2>Reifen</h2>${card(row('Sommerreifen',nf(T.Sommer,0)+' km')+row('Winterreifen',nf(T.Winter,0)+' km'))}
 <h2>Leasing-Kilometer</h2>${card(row(`Stand${last?' vom '+de(last):''}`,nf(km,0)+' km')+row('Soll bis heute',nf(soll,0)+' km')+row(diff>=0?'Unter dem Soll':'Über dem Soll',nf(Math.abs(diff),0)+' km')+row('Noch frei',nf(c.kmTotal-km,0)+' km')+`<div class="bar"><i style="width:${Math.min(100,km/c.kmTotal*100||0)}%"></i></div>`)}`}
+function usage(){
+ const L=live(D.tyres).sort((a,b)=>a.km-b.km),E=live(D.entries),last=readings().map(x=>x.date).sort().at(-1),R={Sommer:[0,0],Winter:[0,0]};let bad=false;
+ L.forEach((x,i)=>{const n=L[i+1],d=(n?n.km:kmNow())-x.km,w=sum(E.filter(e=>e.date>=x.date&&(n?e.date<n.date:e.date<=last)),e=>e.kwh),v=w/d*100;
+  if(d>0&&v>=10&&v<=35){R[x.type][0]+=w;R[x.type][1]+=d}else if(d>0)bad=true});
+ const f=(w,k)=>k?nf(w/k*100,1)+' kWh/100 km':'–';
+ return card(row('Gesamt',f(sum(E.filter(e=>e.date<=last),e=>e.kwh),kmNow()))+row('Sommerreifen',f(...R.Sommer))+row('Winterreifen',f(...R.Winter)))+`<small>Seit Start, inkl. Ladeverluste.${bad?' Mindestens ein Reifenzeitraum ist unplausibel und nicht mitgerechnet: Bitte Wechseldaten und km-Stände prüfen.':''}</small>`}
 function tyreKm(){const L=live(D.tyres).sort((a,b)=>a.km-b.km),T={Sommer:0,Winter:0};L.forEach((x,i)=>T[x.type]+=Math.max(0,(L[i+1]?.km??kmNow())-x.km));return T}
 function tyres(){const x=D.tyres.find(t=>t.id==edit)||{date:today(),km:'',type:mounted||(live(D.tyres).at(-1)?.type=='Winter'?'Sommer':'Winter')},T=tyreKm();
  return`<div class="tiles" style="grid-template-columns:1fr 1fr">${card(nf(T.Sommer,0)+' km<small>Sommerreifen</small>')}${card(nf(T.Winter,0)+' km<small>Winterreifen</small>')}</div>
@@ -74,7 +88,7 @@ function form(){
  const e=D.entries.find(x=>x.id==edit)||{date:today(),type:'AC'},dec='inputmode="decimal"';
  return`${card(field('Anbieter','provider',e.provider,'text','oninput="suggest()" onchange="fill()"'))}<div class="chips" id="cp"></div>
 ${card(field('Ladeort','loc',e.loc))}<div class="chips" id="cl"></div>
-${card(field('Datum','date',e.date,'date')+`<label>Ladeart<select id="type" onchange="fill()">${['AC','DC'].map(t=>`<option ${e.type==t?'selected':''}>${t}</option>`).join('')}</select></label>`+field('kWh (0 = Grundgebühr)','kwh',e.kwh??'','text',dec+' oninput="calc()"')+field('Listenpreis €/kWh','price',e.price??'','text',dec+' oninput="calc()"')+field('Rabatt €','off',e.id?saved(e).toFixed(2):'','text',dec+' oninput="calc()"')+field('Bezahlt €','paid',e.paid??'','text',dec)+field('Anmerkung','note',e.note))}
+${card(field('Datum','date',e.date,'date')+`<label>Ladeart<select id="type" onchange="fill()">${['AC','DC'].map(t=>`<option ${e.type==t?'selected':''}>${t}</option>`).join('')}</select></label>`+field('kWh (0 = Grundgebühr)','kwh',e.kwh??'','text',dec+' oninput="calc()"')+field('Listenpreis €/kWh','price',e.price??'','text',dec+' oninput="calc()"')+field('Rabatt €','off',e.id?saved(e).toFixed(2):'','text',dec+' oninput="calc()"')+field('Bezahlt €','paid',e.paid??'','text',dec)+field('km-Stand (freiwillig)','odo',e.odo||'','text','inputmode="numeric"')+field('Akku nach dem Laden % (freiwillig)','soc',e.soc??'','text',dec)+field('Anmerkung','note',e.note))}
 <button class="p" onclick="add()">Eintrag speichern</button>${edit?'<button class="p" onclick="drop()">Eintrag löschen</button>':''}
 <h2>Kilometerstand</h2>${card(field('km heute','km','','text','inputmode="numeric"'))}<button class="p" onclick="addKm()">km-Stand speichern</button>`}
 function often(a){const n={};a.filter(Boolean).forEach(v=>n[v]=(n[v]||0)+1);return Object.keys(n).sort((a,b)=>n[b]-n[a])}
@@ -87,23 +101,23 @@ function fill(){const p=prices().find(p=>p[0].toLowerCase()==$('provider').value
 function calc(){const v=num($('kwh').value)*num($('price').value);if(v)$('paid').value=Math.max(0,v-num($('off').value)).toFixed(2)}
 function add(){
  const g=i=>$(i).value.trim();if(!g('date')||(!num(g('kwh'))&&!num(g('paid'))))return alert('Datum und kWh oder Betrag angeben');
- const e={id:edit||crypto.randomUUID(),date:g('date'),provider:g('provider'),type:g('type'),kwh:num(g('kwh')),price:num(g('price')),paid:num(g('paid')),loc:g('loc'),note:g('note'),upd:Date.now()};
+ const e={id:edit||crypto.randomUUID(),date:g('date'),provider:g('provider'),type:g('type'),kwh:num(g('kwh')),price:num(g('price')),paid:num(g('paid')),loc:g('loc'),note:g('note'),odo:num(g('odo').replace(/\./g,'')),soc:g('soc')===''?null:Math.min(100,num(g('soc'))),upd:Date.now()};
  D.entries=D.entries.filter(x=>x.id!=e.id).concat(e);done('Verlauf')}
 function drop(){if(!window.confirm('Eintrag löschen?'))return;Object.assign(D.entries.find(x=>x.id==edit),{del:1,upd:Date.now()});done('Verlauf')}
 function addKm(){const k=num($('km').value.replace(/\./g,''));if(!k)return;D.km=D.km.filter(x=>x.id!=today()).concat({id:today(),date:today(),km:k,upd:Date.now()});done('Übersicht')}
 function done(t){save();edit=null;mounted='';go(t);sync()}
-function detail(e){return`<button onclick="view=null;go('Verlauf')">‹ Verlauf</button>${card([['Datum',de(e.date)],['Anbieter',esc(e.provider)],['Ladeort',esc(e.loc)],['Ladeart',e.kwh?esc(e.type):'Grundgebühr'],['Geladen',nf(e.kwh)+' kWh'],['Listenpreis',nf(e.price)+' €/kWh'],['Rabatt',nf(saved(e))+' €'],['Bezahlt',nf(e.paid)+' €'],['Effektiv je kWh',e.kwh?nf(e.paid/e.kwh)+' €':'–'],['Anmerkung',esc(e.note)]].map(([a,b])=>row(a,b||'–')).join(''))}
+function detail(e){return`<button onclick="view=null;go('Verlauf')">‹ Verlauf</button>${card([['Datum',de(e.date)],['Anbieter',esc(e.provider)],['Ladeort',esc(e.loc)],['Ladeart',e.kwh?esc(e.type):'Grundgebühr'],['Geladen',nf(e.kwh)+' kWh'],['Listenpreis',nf(e.price)+' €/kWh'],['Rabatt',nf(saved(e))+' €'],['Bezahlt',nf(e.paid)+' €'],['Effektiv je kWh',e.kwh?nf(e.paid/e.kwh)+' €':'–'],['km-Stand',e.odo?nf(e.odo,0)+' km':''],['Akku nach dem Laden',e.soc!=null?nf(e.soc,0)+' %':''],['Verbrauch seit letzter Messung',(g=>g?.exact?nf(g.kwh/g.km*100,1)+' kWh/100 km':'')(segments()[e.id])],['Anmerkung',esc(e.note)]].map(([a,b])=>row(a,b||'–')).join(''))}
 <button class="p" onclick="edit=view;go('Erfassen')">Bearbeiten</button>`}
 function history(){const E=live(D.entries).reverse(),sel=E.find(e=>e.id==view);if(sel)return detail(sel);return`<small>${E.length} Einträge</small><div class="card">${E.slice(0,show).map(e=>`<div class="row" onclick="view='${esc(e.id)}';go('Verlauf');scrollTo(0,0)"><span>${de(e.date)} ${esc(e.provider)} ${e.kwh?e.type:''}<br><small>${e.kwh?nf(e.kwh)+' kWh':'Grundgebühr'} ${esc(e.loc)}</small></span><b>${nf(e.paid)} €</b></div>`).join('')}</div>${E.length>show?'<button class="p" onclick="show+=50;go(tab)">Mehr anzeigen</button>':''}`}
 function data(){const c=D.cfg;return`<h2>Sync mit GitHub</h2><div class="card">${field('Privates Daten-Repository (name/repo)','repo',S.repo,'text','autocapitalize="off"')}${field('Zugriffstoken','token',S.token,'password')}</div><button class="p" onclick="connect()">Verbinden und synchronisieren</button>
 <h2>Export und Import</h2><small>Letztes Backup: ${D.backup?new Date(D.backup).toLocaleDateString('de-DE'):'noch keines'}${Date.now()-D.backup>2592e6?' · älter als 30 Tage oder fehlt':''}</small>
 <button class="p" onclick="out(1)">CSV für Numbers exportieren</button><button class="p" onclick="out()">Backup exportieren (JSON)</button><label>Backup oder Historie importieren<input type="file" accept=".json" onchange="imp(this.files[0])"></label>
-<h2>Vertrag</h2><div class="card">${field('Leasingrate €/Monat','rate',c.rate)}<label class="col">Versicherung: je Zeile „gültig ab;Jahresbetrag“<textarea id="ins" rows="4" placeholder="14.11.2025;2000">${esc(c.ins||'')}</textarea></label></div>${field('km gesamt inkl. Kulanz','kmTotal',c.kmTotal)}${field('Leasingstart','start',c.start,'date')}${field('Leasingende','end',c.end,'date')}
+<h2>Vertrag</h2><div class="card">${field('Leasingrate €/Monat','rate',c.rate)}<label class="col">Versicherung: je Zeile „gültig ab;Jahresbetrag“<textarea id="ins" rows="4" placeholder="14.11.2025;2000">${esc(c.ins||'')}</textarea></label></div>${field('km gesamt inkl. Kulanz','kmTotal',c.kmTotal)}${field('Akku nutzbar (kWh)','akku',c.akku||'')}${field('Leasingstart','start',c.start,'date')}${field('Leasingende','end',c.end,'date')}
 <label class="col">Anbieter mit Standardpreisen (Name;AC;DC)<textarea id="prices" rows="10">${esc(c.prices)}</textarea></label><button class="p" onclick="setCfg()">Vertrag und Preise speichern</button>`}
-function setCfg(){for(const k of['rate','kmTotal'])D.cfg[k]=num($(k).value);for(const k of['start','end','prices','ins'])D.cfg[k]=$(k).value;D.cfg.upd=Date.now();done('Übersicht')}
+function setCfg(){for(const k of['rate','kmTotal','akku'])D.cfg[k]=num($(k).value);for(const k of['start','end','prices','ins'])D.cfg[k]=$(k).value;D.cfg.upd=Date.now();done('Übersicht')}
 async function out(csv){
  const q=v=>'"'+String(v??'').replace(/^[=+@]/,"'$&").replace(/"/g,'""')+'"',c=v=>String(v).replace('.',',');
- const text=csv?'\ufeffDatum;Anbieter;AC/DC;kWh;Listenpreis;Bezahlt;Ladeort;Anmerkung\n'+live(D.entries).map(e=>[de(e.date),q(e.provider),e.type,c(e.kwh),c(e.price),c(e.paid),q(e.loc),q(e.note)].join(';')).join('\n'):JSON.stringify({entries:D.entries,km:D.km,tyres:D.tyres,cfg:D.cfg});
+ const text=csv?'\ufeffDatum;Anbieter;AC/DC;kWh;Listenpreis;Bezahlt;Ladeort;Anmerkung;km-Stand;Akku %\n'+live(D.entries).map(e=>[de(e.date),q(e.provider),e.type,c(e.kwh),c(e.price),c(e.paid),q(e.loc),q(e.note),e.odo||'',e.soc==null?'':c(e.soc)].join(';')).join('\n'):JSON.stringify({entries:D.entries,km:D.km,tyres:D.tyres,cfg:D.cfg});
  const f=new File([text],`e-cockpit-${today()}.${csv?'csv':'json'}`,{type:csv?'text/csv':'application/json'});
  try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
  if(!csv){D.backup=Date.now();save();go(tab)}}catch(e){}}
@@ -123,7 +137,7 @@ async function sync(){
  }catch(e){msg=`Sync fehlgeschlagen (${e.message||e}). Einträge sind lokal gespeichert.`}
  busy=false;if(tab!='Erfassen')go(tab);if(again){again=false;sync()}}
 function connect(){S={repo:$('repo').value.trim(),token:$('token').value.trim()};try{localStorage[KEY+'s']=JSON.stringify(S)}catch(e){}sync().then(()=>go('Übersicht'))}
-function status(){const ok=msg=='Synchronisiert';return`<small><i class="led" style="background:${ok?'#34c759':'#ff3b30'}"></i>${esc(msg||(S.token?'Noch nicht synchronisiert':'Sync nicht eingerichtet'))} · Version 6</small>`}
+function status(){const ok=msg=='Synchronisiert';return`<small><i class="led" style="background:${ok?'#34c759':'#ff3b30'}"></i>${esc(msg||(S.token?'Noch nicht synchronisiert':'Sync nicht eingerichtet'))} · Version 8</small>`}
 function go(t){tab=t;
  $('m').innerHTML=`<h1>${t}</h1>${t=='Übersicht'?status():''}`+{Übersicht:overview,Erfassen:form,Reifen:tyres,Verlauf:history,Daten:data}[t]();
  if(t=='Erfassen')suggest();
