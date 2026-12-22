@@ -52,7 +52,7 @@ function overview(){
  const all=sum(E,e=>e.paid),a=new Date(c.start),n=new Date(),months=c.start?Math.max(0,(n.getFullYear()-a.getFullYear())*12+n.getMonth()-a.getMonth()+(n.getDate()>=a.getDate()?1:0)):0;
  const lease=months*c.rate,ins=insurance(c),total=all+lease+ins,T=tyreKm();
  const soll=c.kmTotal*Math.min(1,Math.max(0,(new Date(today())-a)/(new Date(c.end)-a)))||0,diff=soll-km,last=live(D.km).concat(live(D.tyres)).map(x=>x.date).sort().at(-1);
- return`<div class="seg">${['Jahr','Gesamt'].map(x=>`<button class="${per==x?'on':''}" onclick="per='${x}';go(tab)">${x=='Jahr'?y:x}</button>`).join('')}</div>
+ return`<div class="seg">${['Gesamt','Jahr'].map(x=>`<button class="${per==x?'on':''}" onclick="per='${x}';go(tab)">${x=='Jahr'?y:x}</button>`).join('')}</div>
 <div class="card hero"><small>Ladekosten ${per=='Jahr'?y:'gesamt'}</small><div class="big">${nf(cost)} €</div>${chart(M.map(k=>mon[k]),M.map(k=>k.slice(5)+'/'+k.slice(2,4)))}</div>
 <div class="tiles">${card(nf(kwh,0)+'<small>kWh geladen</small>')}${card(nf(cost/kwh)+' €<small>je kWh</small>')}${card(ch.length+'<small>Ladungen</small>')}</div>
 ${card(row('AC',t('AC'))+row('DC',t('DC'))+row('Rabatte gespart',nf(sum(P,saved))+' €'))}
