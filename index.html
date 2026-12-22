@@ -9,7 +9,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(96px + env(safe-area-inset-bottom))}
 main{max-width:600px;margin:auto;padding:12px 16px}h1{font-size:34px;letter-spacing:-.02em;margin:8px 0 16px}h2{font-size:20px;margin:28px 4px 8px}small{color:var(--mut);font-size:13px}
 .card{background:var(--card);border-radius:16px;padding:0 16px;margin-bottom:12px}
-.row,label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:8px 0;border-bottom:.5px solid var(--line)}.card>:last-child{border:0}.row b{font-weight:400;color:var(--mut);white-space:nowrap}
+.row,label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px;padding:8px 0;border-bottom:.5px solid var(--line)}.card>:last-child{border:0}.row b{font-weight:400;color:var(--mut);text-align:right}
 label.col{display:block}input,select,textarea{font:inherit;color:var(--acc);background:none;border:0;outline:0;min-width:0;flex:1;text-align:right}textarea{width:100%;text-align:left}
 button{font:inherit;border:0;background:none;color:var(--acc);cursor:pointer}.p{display:block;width:100%;background:var(--acc);color:#fff;border-radius:14px;padding:14px;margin:12px 0;font-weight:600}
 .seg{display:flex;background:var(--fill);border-radius:10px;padding:2px;margin-bottom:12px}.seg button{flex:1;color:var(--ink);padding:6px;border-radius:8px;font-size:14px}.seg .on{background:var(--card);font-weight:600}
@@ -36,7 +36,7 @@ const row=(a,b)=>`<div class="row"><span>${a}</span><b>${b}</b></div>`;
 function chart(vals,labels){
  if(!vals.length)return'';const max=Math.max(...vals)||1,w=320/vals.length;
  return`<svg viewBox="0 0 320 120">${vals.map((v,i)=>{const h=v/max*80,x=i*w+w/2;return`<rect x="${x-Math.min(w*.6,28)/2}" y="${100-h}" width="${Math.min(w*.6,28)}" height="${h}" rx="4" fill="var(--acc)"/><text x="${x}" y="115" text-anchor="middle">${labels[i]}</text><text x="${x}" y="${95-h}" text-anchor="middle">${nf(v,0)}</text>`}).join('')}</svg>`}
-let per='Jahr',mounted='';
+let view=null,per='Gesamt',mounted='';
 const kmNow=()=>Math.max(0,...live(D.km).concat(live(D.tyres)).map(x=>x.km));
 const card=h=>`<div class="card">${h}</div>`;
 function insurance(c){
@@ -91,9 +91,11 @@ function add(){
 function drop(){if(!window.confirm('Eintrag löschen?'))return;Object.assign(D.entries.find(x=>x.id==edit),{del:1,upd:Date.now()});done('Verlauf')}
 function addKm(){const k=num($('km').value.replace(/\./g,''));if(!k)return;D.km=D.km.filter(x=>x.id!=today()).concat({id:today(),date:today(),km:k,upd:Date.now()});done('Übersicht')}
 function done(t){save();edit=null;mounted='';go(t);sync()}
-function history(){const E=live(D.entries).reverse();return`<small>${E.length} Einträge</small><div class="card">${E.slice(0,show).map(e=>`<div class="row" onclick="edit='${esc(e.id)}';go('Erfassen')"><span>${de(e.date)} ${esc(e.provider)} ${e.kwh?e.type:''}<br><small>${e.kwh?nf(e.kwh)+' kWh':'Grundgebühr'} ${esc(e.loc)}</small></span><b>${nf(e.paid)} €</b></div>`).join('')}</div>${E.length>show?'<button class="p" onclick="show+=50;go(tab)">Mehr anzeigen</button>':''}`}
+function detail(e){return`<button onclick="view=null;go('Verlauf')">‹ Verlauf</button>${card([['Datum',de(e.date)],['Anbieter',esc(e.provider)],['Ladeort',esc(e.loc)],['Ladeart',e.kwh?esc(e.type):'Grundgebühr'],['Geladen',nf(e.kwh)+' kWh'],['Listenpreis',nf(e.price)+' €/kWh'],['Rabatt',nf(saved(e))+' €'],['Bezahlt',nf(e.paid)+' €'],['Effektiv je kWh',e.kwh?nf(e.paid/e.kwh)+' €':'–'],['Anmerkung',esc(e.note)]].map(([a,b])=>row(a,b||'–')).join(''))}
+<button class="p" onclick="edit=view;go('Erfassen')">Bearbeiten</button>`}
+function history(){const E=live(D.entries).reverse(),sel=E.find(e=>e.id==view);if(sel)return detail(sel);return`<small>${E.length} Einträge</small><div class="card">${E.slice(0,show).map(e=>`<div class="row" onclick="view='${esc(e.id)}';go('Verlauf');scrollTo(0,0)"><span>${de(e.date)} ${esc(e.provider)} ${e.kwh?e.type:''}<br><small>${e.kwh?nf(e.kwh)+' kWh':'Grundgebühr'} ${esc(e.loc)}</small></span><b>${nf(e.paid)} €</b></div>`).join('')}</div>${E.length>show?'<button class="p" onclick="show+=50;go(tab)">Mehr anzeigen</button>':''}`}
 function data(){const c=D.cfg;return`<h2>Sync mit GitHub</h2><div class="card">${field('Privates Daten-Repository (name/repo)','repo',S.repo,'text','autocapitalize="off"')}${field('Zugriffstoken','token',S.token,'password')}</div><button class="p" onclick="connect()">Verbinden und synchronisieren</button>
-<h2>Export und Import</h2><small>Letztes Backup: ${D.backup?new Date(D.backup).toLocaleDateString('de-DE'):'noch keines'}</small>
+<h2>Export und Import</h2><small>Letztes Backup: ${D.backup?new Date(D.backup).toLocaleDateString('de-DE'):'noch keines'}${Date.now()-D.backup>2592e6?' · älter als 30 Tage oder fehlt':''}</small>
 <button class="p" onclick="out(1)">CSV für Numbers exportieren</button><button class="p" onclick="out()">Backup exportieren (JSON)</button><label>Backup oder Historie importieren<input type="file" accept=".json" onchange="imp(this.files[0])"></label>
 <h2>Vertrag</h2><div class="card">${field('Leasingrate €/Monat','rate',c.rate)}<label class="col">Versicherung: je Zeile „gültig ab;Jahresbetrag“<textarea id="ins" rows="4" placeholder="14.11.2025;2000">${esc(c.ins||'')}</textarea></label></div>${field('km gesamt inkl. Kulanz','kmTotal',c.kmTotal)}${field('Leasingstart','start',c.start,'date')}${field('Leasingende','end',c.end,'date')}
 <label class="col">Anbieter mit Standardpreisen (Name;AC;DC)<textarea id="prices" rows="10">${esc(c.prices)}</textarea></label><button class="p" onclick="setCfg()">Vertrag und Preise speichern</button>`}
@@ -120,10 +122,10 @@ async function sync(){
  }catch(e){msg=`Sync fehlgeschlagen (${e.message||e}). Einträge sind lokal gespeichert.`}
  busy=false;if(tab!='Erfassen')go(tab);if(again){again=false;sync()}}
 function connect(){S={repo:$('repo').value.trim(),token:$('token').value.trim()};try{localStorage[KEY+'s']=JSON.stringify(S)}catch(e){}sync()}
-function go(t){tab=t;const old=Date.now()-D.backup>2592e6&&D.entries.length;
- $('m').innerHTML=`<h1>${t}</h1><small>${esc(msg)}${old?' Dein letztes Backup ist älter als 30 Tage oder fehlt.':''}</small>`+{Übersicht:overview,Erfassen:form,Reifen:tyres,Verlauf:history,Daten:data}[t]();
+function go(t){tab=t;
+ $('m').innerHTML=`<h1>${t}</h1><small>${esc(msg)}</small>`+{Übersicht:overview,Erfassen:form,Reifen:tyres,Verlauf:history,Daten:data}[t]();
  if(t=='Erfassen')suggest();
- $('n').innerHTML=[['Übersicht','◧'],['Erfassen','⊕'],['Reifen','◎'],['Verlauf','☰'],['Daten','⚙︎']].map(([x,i])=>`<button class="${x==t?'on':''}" onclick="edit=null;go('${x}')"><span>${i}</span>${x}</button>`).join('')}
+ $('n').innerHTML=[['Übersicht','◧'],['Erfassen','⊕'],['Reifen','◎'],['Verlauf','☰'],['Daten','⚙︎']].map(([x,i])=>`<button class="${x==t?'on':''}" onclick="edit=view=null;go('${x}')"><span>${i}</span>${x}</button>`).join('')}
 go(tab);sync();document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
