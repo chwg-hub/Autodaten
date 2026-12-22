@@ -43,7 +43,7 @@ const kmNow=()=>Math.max(0,...readings().map(x=>x.km));
 function segments(){const E=live(D.entries).sort((a,b)=>a.date.localeCompare(b.date)||(a.odo||0)-(b.odo||0)),cap=D.cfg.akku,out={};let p=null,w=0;
  for(const e of E){w+=e.kwh;if(!e.odo)continue;if(p&&e.odo>p.odo){const exact=!!(cap&&p.soc!=null&&e.soc!=null);out[e.id]={date:e.date,km:e.odo-p.odo,kwh:w+(exact?cap*(p.soc-e.soc)/100:0),exact}}p=e;w=0}
  return out}
-function months(){const M={};for(const g of Object.values(segments())){const m=M[g.date.slice(0,7)]??={km:0,kwh:0,exact:true};m.km+=g.km;m.kwh+=g.kwh;m.exact&&=g.exact}
+function monthUsage(){const M={};for(const g of Object.values(segments())){const m=M[g.date.slice(0,7)]??={km:0,kwh:0,exact:true};m.km+=g.km;m.kwh+=g.kwh;m.exact&&=g.exact}
  const L=Object.entries(M).filter(([k,m])=>m.exact||m.km>=300).sort().slice(-6).reverse();
  return L.length?card(L.map(([k,m])=>row(k.slice(5)+'/'+k.slice(0,4)+(m.exact?'':' (ungefähr)'),nf(m.kwh/m.km*100,1)+' kWh/100 km')).join('')):'<small>Monatswerte erscheinen, sobald du bei Ladungen km-Stände erfasst.</small>'}
 const card=h=>`<div class="card">${h}</div>`;
@@ -64,7 +64,7 @@ function overview(){
 <div class="card hero"><small>Ladekosten ${per=='Jahr'?y:'gesamt'}</small><div class="big">${nf(cost)} €</div>${chart(M.map(k=>mon[k]),M.map(k=>k.slice(5)+'/'+k.slice(2,4)))}</div>
 <div class="tiles">${card(nf(kwh,0)+'<small>kWh geladen</small>')}${card(nf(cost/kwh)+' €<small>je kWh</small>')}${card(ch.length+'<small>Ladungen</small>')}</div>
 ${card(row('AC',t('AC'))+row('DC',t('DC'))+row('Rabatte gespart',nf(sum(P,saved))+' €'))}
-<h2>Verbrauch</h2>${usage()}${months()}
+<h2>Verbrauch</h2>${usage()}${monthUsage()}
 <h2>Gesamtkosten seit Start</h2>${card(row('Leasing',nf(lease)+' €')+row('Versicherung',nf(ins)+' €')+row('Laden',nf(all)+' €')+row('Summe',nf(total)+' €')+row('Je km',nf(total/km)+' €'))}
 <h2>Reifen</h2>${card(row('Sommerreifen',nf(T.Sommer,0)+' km')+row('Winterreifen',nf(T.Winter,0)+' km'))}
 <h2>Leasing-Kilometer</h2>${card(row(`Stand${last?' vom '+de(last):''}`,nf(km,0)+' km')+row('Soll bis heute',nf(soll,0)+' km')+row(diff>=0?'Unter dem Soll':'Über dem Soll',nf(Math.abs(diff),0)+' km')+row('Noch frei',nf(c.kmTotal-km,0)+' km')+`<div class="bar"><i style="width:${Math.min(100,km/c.kmTotal*100||0)}%"></i></div>`)}`}
@@ -137,7 +137,7 @@ async function sync(){
  }catch(e){msg=`Sync fehlgeschlagen (${e.message||e}). Einträge sind lokal gespeichert.`}
  busy=false;if(tab!='Erfassen')go(tab);if(again){again=false;sync()}}
 function connect(){S={repo:$('repo').value.trim(),token:$('token').value.trim()};try{localStorage[KEY+'s']=JSON.stringify(S)}catch(e){}sync().then(()=>go('Übersicht'))}
-function status(){const ok=msg=='Synchronisiert';return`<small><i class="led" style="background:${ok?'#34c759':'#ff3b30'}"></i>${esc(msg||(S.token?'Noch nicht synchronisiert':'Sync nicht eingerichtet'))} · Version 8</small>`}
+function status(){const ok=msg=='Synchronisiert';return`<small><i class="led" style="background:${ok?'#34c759':'#ff3b30'}"></i>${esc(msg||(S.token?'Noch nicht synchronisiert':'Sync nicht eingerichtet'))} · Version 9</small>`}
 function go(t){tab=t;
  $('m').innerHTML=`<h1>${t}</h1>${t=='Übersicht'?status():''}`+{Übersicht:overview,Erfassen:form,Reifen:tyres,Verlauf:history,Daten:data}[t]();
  if(t=='Erfassen')suggest();
