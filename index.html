@@ -18,6 +18,7 @@ button{font:inherit;border:0;background:none;color:var(--acc);cursor:pointer}.p{
 .chips{display:flex;gap:8px;overflow-x:auto;padding:0 0 12px}.chips button{background:var(--card);border-radius:20px;padding:7px 14px;white-space:nowrap;font-size:15px}
 .bar{height:6px;background:var(--fill);border-radius:3px;margin:0 0 12px}.bar i{display:block;height:100%;background:var(--acc);border-radius:3px}
 svg{width:100%}text{fill:var(--mut);font-size:10px}
+.led{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:color-mix(in srgb,var(--card) 80%,transparent);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:.5px solid var(--line);padding:6px 0 env(safe-area-inset-bottom)}
 nav button{flex:1;color:var(--mut);font-size:11px;padding:4px}nav span{display:block;font-size:22px;line-height:1.2}nav .on{color:var(--acc)}
 </style></head><body><main id="m"></main><nav id="n"></nav>
@@ -103,7 +104,7 @@ function setCfg(){for(const k of['rate','kmTotal'])D.cfg[k]=num($(k).value);for(
 async function out(csv){
  const q=v=>'"'+String(v??'').replace(/^[=+@]/,"'$&").replace(/"/g,'""')+'"',c=v=>String(v).replace('.',',');
  const text=csv?'\ufeffDatum;Anbieter;AC/DC;kWh;Listenpreis;Bezahlt;Ladeort;Anmerkung\n'+live(D.entries).map(e=>[de(e.date),q(e.provider),e.type,c(e.kwh),c(e.price),c(e.paid),q(e.loc),q(e.note)].join(';')).join('\n'):JSON.stringify({entries:D.entries,km:D.km,tyres:D.tyres,cfg:D.cfg});
- const f=new File([text],`ladebuch-${today()}.${csv?'csv':'json'}`,{type:csv?'text/csv':'application/json'});
+ const f=new File([text],`e-cockpit-${today()}.${csv?'csv':'json'}`,{type:csv?'text/csv':'application/json'});
  try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()}
  if(!csv){D.backup=Date.now();save();go(tab)}}catch(e){}}
 function merge(o){
@@ -121,9 +122,10 @@ async function sync(){
   msg='Synchronisiert';
  }catch(e){msg=`Sync fehlgeschlagen (${e.message||e}). Einträge sind lokal gespeichert.`}
  busy=false;if(tab!='Erfassen')go(tab);if(again){again=false;sync()}}
-function connect(){S={repo:$('repo').value.trim(),token:$('token').value.trim()};try{localStorage[KEY+'s']=JSON.stringify(S)}catch(e){}sync()}
+function connect(){S={repo:$('repo').value.trim(),token:$('token').value.trim()};try{localStorage[KEY+'s']=JSON.stringify(S)}catch(e){}sync().then(()=>go('Übersicht'))}
+function status(){const ok=msg=='Synchronisiert';return`<small><i class="led" style="background:${ok?'#34c759':'#ff3b30'}"></i>${esc(msg||(S.token?'Noch nicht synchronisiert':'Sync nicht eingerichtet'))} · Version 6</small>`}
 function go(t){tab=t;
- $('m').innerHTML=`<h1>${t}</h1><small>${esc(msg)}</small>`+{Übersicht:overview,Erfassen:form,Reifen:tyres,Verlauf:history,Daten:data}[t]();
+ $('m').innerHTML=`<h1>${t}</h1>${t=='Übersicht'?status():''}`+{Übersicht:overview,Erfassen:form,Reifen:tyres,Verlauf:history,Daten:data}[t]();
  if(t=='Erfassen')suggest();
  $('n').innerHTML=[['Übersicht','◧'],['Erfassen','⊕'],['Reifen','◎'],['Verlauf','☰'],['Daten','⚙︎']].map(([x,i])=>`<button class="${x==t?'on':''}" onclick="edit=view=null;go('${x}')"><span>${i}</span>${x}</button>`).join('')}
 go(tab);sync();document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
